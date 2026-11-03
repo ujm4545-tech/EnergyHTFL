@@ -6,13 +6,14 @@
 <p><strong>NeurIPS 2026 &middot; Poster</strong></p>
 
 <p>
-Sercan Yesilkoy &middot; Yunseok Kang &middot; Yoon-Ho Choi<br>
+Sercan Yesilkoy<sup>*</sup> &middot; Yunseok Kang<sup>*</sup> &middot; Yoon-Ho Choi<br>
+<sup>*</sup> Equal contribution (co-first authors).<br>
 Pusan National University
 </p>
 
 <p>
 <a href="https://neurips.cc/virtual/2026/poster/151795"><img src="https://img.shields.io/badge/NeurIPS-2026%20Poster-684EA6" alt="NeurIPS 2026 Poster"></a>
-<a href="https://openreview.net/forum?id=XyElCGNMrd"><img src="https://img.shields.io/badge/Paper-OpenReview-B31B1B" alt="Paper on OpenReview"></a>
+<img src="https://img.shields.io/badge/Paper-Coming%20soon-lightgrey" alt="Paper: coming soon">
 </p>
 
 <p>
@@ -138,7 +139,7 @@ Available methods are `fedproto`, `pasp`, `eats`, and `pasp_eats`. Use `--device
 
 ## Citation
 
-If you use this work, please cite:
+Provisional citation; final proceedings metadata will be added when available:
 
 ```bibtex
 @inproceedings{yesilkoy2026energy,
@@ -146,7 +147,7 @@ If you use this work, please cite:
   author    = {Yesilkoy, Sercan and Kang, Yunseok and Choi, Yoon-Ho},
   booktitle = {Advances in Neural Information Processing Systems},
   year      = {2026},
-  url       = {https://openreview.net/forum?id=XyElCGNMrd}
+  url       = {https://neurips.cc/virtual/2026/poster/151795}
 }
 ```
 
