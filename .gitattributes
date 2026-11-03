@@ -2,3 +2,4 @@
 *.gz binary
 *.png binary
 *.pdf binary
+configs/eval_split.json -text
