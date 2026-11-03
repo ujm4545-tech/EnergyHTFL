@@ -44,17 +44,17 @@ Clients keep their local data and train models with different architectures. The
 
 PASP uses the shared prototype reference to identify structural units that matter for representation alignment. It measures the sensitivity of a prototype-alignment loss to each unit's gate, ranks the resulting importance scores, and physically removes low-scoring units together with their dependent tensors.
 
-For a structural gate $g_j$, the importance principle illustrated above is
+For a structural gate $`g_j`$, the importance principle illustrated above is
 
-$$
-S_j = |g_j|\left|\frac{\partial\mathcal{L}_{\mathrm{proto}}}{\partial g_j}\right|.
-$$
+```math
+S_j = \lvert g_j\rvert\left\lvert\frac{\partial\mathcal{L}_{\mathrm{proto}}}{\partial g_j}\right\rvert.
+```
 
 The released channel-pruning implementation uses batch-normalization scales as gates and accumulates absolute gradients across scoring batches:
 
-$$
-S_j = |\gamma_j|\sum_b\left|\frac{\partial\mathcal{L}_{\mathrm{proto}}^{(b)}}{\partial\gamma_j}\right|.
-$$
+```math
+S_j = \lvert\gamma_j\rvert\sum_b\left\lvert\frac{\partial\mathcal{L}_{\mathrm{proto}}^{(b)}}{\partial\gamma_j}\right\rvert.
+```
 
 The alignment objective compares class-mean features with their corresponding global prototypes. Structural removal follows each architecture's channel dependencies so that the remaining tensors form a valid model.
 
@@ -68,24 +68,26 @@ The alignment objective compares class-mean features with their corresponding gl
 
 EATS assigns local training effort using historical prototype alignment and measured GPU energy. The four steps in the figure form a feedback loop:
 
-1. **Maintain EMA profiles.** Track prototype-alignment quality $q_k(e)$ and measured energy $c_k(e)$ for each observed client-epoch pair.
+1. **Maintain EMA profiles.** Track prototype-alignment quality $`q_k(e)`$ and measured energy $`c_k(e)`$ for each observed client-epoch pair.
 2. **Rank feasible additional epochs.** Reserve one mandatory epoch for each profiled client. Repeatedly select the highest-utility next epoch while preserving each client's epoch order.
 3. **Select a prefix.** Build the cumulative curve of quality and log-transformed energy cost and retain a prefix using the normalized separation threshold.
 4. **Allocate and update.** Train clients for the selected numbers of epochs, aggregate their prototypes, and update the profiles for the next round.
 
-For round $t$, EATS uses only profiles available through round $t-1$:
+For round $`t`$, EATS uses only profiles available through round $`t-1`$:
 
-$$
-U_k^t(e) = \frac{\bar q_k^{t-1}(e)}{\log\!\left(1+\bar c_k^{t-1}(e)\right)}.
-$$
+```math
+U_k^t(e) = \frac{\bar{q}_k^{t-1}(e)}{\log\left(1+\bar{c}_k^{t-1}(e)\right)}.
+```
 
-Given normalized cumulative quality $\widetilde Q_s$ and log-transformed energy cost $\widetilde C_s$, it selects the longest qualifying prefix:
+Given normalized cumulative quality $`\widetilde Q_s`$ and log-transformed energy cost $`\widetilde C_s`$, it selects the longest qualifying prefix:
 
-$$
-d_s=\widetilde Q_s-\widetilde C_s,
-\qquad
-s^*=\max\left\{s:d_s\geq\rho\max_jd_j\right\}.
-$$
+```math
+d_s = \widetilde{Q}_s - \widetilde{C}_s.
+```
+
+```math
+s^* = \max\left\lbrace s : d_s \geq \rho\max_{j} d_j\right\rbrace.
+```
 
 The alignment score preserves signed cosine similarity and accounts for prototype distance. Initial profiling supplies the epoch-level observations needed for subsequent allocation.
 
