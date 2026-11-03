@@ -1,0 +1,20 @@
+EnergyHTFL
+
+This repository packages the PASP/EATS implementation from the Energy_optim_Htfl research code.
+The original project MIT notice is retained in LICENSE (copyright 2026 yskang99).
+
+The inherited federated-learning framework derives from HtFLlib. Its Apache-2.0
+license is retained in licenses/HtFLlib-Apache-2.0.txt. Existing source notices
+remain in the distributed files. This package extracts the required runtime,
+replaces the multi-method experiment launcher, and adds portable data preparation,
+checkpoint orchestration, plotting, and Windows atomic-write retries. The PASP,
+EATS and local-training algorithms are retained from the source implementation.
+
+Public benchmark data is downloaded separately through torchvision. The code
+licenses above do not license the dataset images. CIFAR was created by Alex
+Krizhevsky, Vinod Nair and Geoffrey Hinton. Dataset reference: Alex Krizhevsky,
+Learning Multiple Layers of Features from Tiny Images (2009).
+https://www.cs.toronto.edu/~kriz/cifar.html
+
+PyTorch, torchvision, Zeus, NumPy and other installed dependencies retain their
+respective licenses; their source or binary distributions are not vendored here.

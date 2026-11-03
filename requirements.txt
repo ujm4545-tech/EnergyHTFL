@@ -1,0 +1,10 @@
+# Install a matching CUDA build of torch and torchvision first.
+torch==2.10.0
+torchvision==0.25.0
+numpy==2.3.5
+scipy==1.17.1
+scikit-learn==1.8.0
+h5py==3.16.0
+zeus==0.15.0
+nvidia-ml-py==13.590.48
+matplotlib==3.10.8
