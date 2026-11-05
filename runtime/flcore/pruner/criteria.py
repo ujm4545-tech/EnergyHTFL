@@ -30,7 +30,6 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from torch.utils.data import DataLoader
-from utils.prototype_loss import class_mean_prototype_loss
 
 
 CRITERION_REGISTRY: Dict[str, Callable] = {}
@@ -95,40 +94,37 @@ def _score_gradient_based(
     return |γ| × |∂L/∂γ| per channel for every group.
     """
     model.to(device)
-    # Eval mode still permits gamma gradients. Avoid changing running BN
-    # statistics or consuming dropout RNG during an importance-only pass.
-    modes = [(module, module.training) for module in model.modules()]
+    model.train()  # BN must be in train mode for gamma gradients to flow
+
+    for g in groups:
+        g.bn.weight.requires_grad_(True)
+        if g.bn.weight.grad is not None:
+            g.bn.weight.grad.zero_()
+
+    count = 0
+    for images, labels in dataloader:
+        if count >= num_batches:
+            break
+        images = images.to(device, non_blocking=True)
+        labels = labels.to(device, non_blocking=True)
+        logits, _feat, proj = model(images)
+        loss = loss_fn(logits, proj, labels)
+        if loss.requires_grad:
+            loss.backward()
+        count += 1
+
+    scores: Dict[str, torch.Tensor] = {}
+    for g in groups:
+        gamma = g.bn.weight.data.abs().cpu()
+        grad = (
+            g.bn.weight.grad.abs().cpu()
+            if g.bn.weight.grad is not None
+            else torch.ones_like(gamma)
+        )
+        scores[g.name] = gamma * grad
+
     model.eval()
-    sums = {g.name: torch.zeros_like(g.bn.weight.detach()) for g in groups}
-    try:
-        for count, (images, labels) in enumerate(dataloader):
-            if count >= num_batches:
-                break
-            images = images.to(device, non_blocking=True)
-            labels = labels.to(device, non_blocking=True)
-            model.zero_grad(set_to_none=True)
-            logits, _feat, proj = model(images)
-            loss = loss_fn(logits, proj, labels)
-            if not torch.isfinite(loss).item():
-                raise ValueError("Nonfinite pruning importance loss")
-            if loss.requires_grad:
-                loss.backward()
-            for g in groups:
-                grad = g.bn.weight.grad
-                if grad is not None:
-                    if not torch.isfinite(grad).all().item():
-                        raise ValueError(f"Nonfinite importance gradient: {g.name}")
-                    # Algorithm 1 accumulates magnitudes per mini-batch;
-                    # opposing batch gradients must not cancel each other.
-                    sums[g.name].add_(grad.detach().abs())
-        return {
-            g.name: (g.bn.weight.detach().abs() * sums[g.name]).cpu()
-            for g in groups
-        }
-    finally:
-        model.zero_grad(set_to_none=True)
-        for module, training in modes:
-            module.training = training
+    return scores
 
 
 # ============================================================================
@@ -160,7 +156,7 @@ def score_protochannel(
 ) -> Dict[str, torch.Tensor]:
     """
     |γ| × |∂L_proto/∂γ| — gradient is taken through the prototype-alignment
-    Eq. (7) class-mean squared L2 loss (averaged over shared batch classes).
+    MSE loss (averaged over classes present in the batch).
 
     Falls back to ``bn_magnitude`` when ``global_protos`` is empty/None
     (i.e. before the federation has produced any aggregated prototypes).
@@ -177,7 +173,17 @@ def score_protochannel(
         return score_bn_magnitude(groups)
 
     def loss_fn(logits, proj, labels):
-        return class_mean_prototype_loss(proj, labels, protos)
+        loss = torch.tensor(0.0, device=proj.device)
+        count = 0
+        for cls_id, proto_vec in protos.items():
+            mask = labels == cls_id
+            if mask.sum() > 0:
+                target = proto_vec.to(proj.device).unsqueeze(0).expand(
+                    int(mask.sum()), -1
+                )
+                loss = loss + F.mse_loss(proj[mask], target)
+                count += 1
+        return loss / max(count, 1)
 
     return _score_gradient_based(
         groups, model, dataloader, device, num_batches, loss_fn,

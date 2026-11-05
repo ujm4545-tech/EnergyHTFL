@@ -2,7 +2,8 @@
 
 The implementation modules retain their original import paths so saved model
 objects and staged checkpoints remain readable. Training uses the original
-per-example prototype MSE; class-mean loss is used for pruning importance.
+per-example prototype MSE; historical PASP importance uses per-example MSE
+averaged over the classes shared with the global prototype reference.
 """
 from __future__ import annotations
 
@@ -27,7 +28,7 @@ DEFAULTS = {
     "dataset": "Cifar10", "num_classes": 10, "seed": 0,
     "num_clients": 50, "join_ratio": 1.0, "random_join_ratio": False,
     "global_rounds": 50, "eval_gap": 1, "batch_size": 256,
-    "local_learning_rate": 0.01, "local_epochs": 5, "lamda": 1.0,
+    "local_learning_rate": 0.04, "local_epochs": 5, "lamda": 1.0,
     "feature_dim": 512, "model_family": "HtFE-img-4",
     "few_shot": 0, "client_drop_rate": 0.0,
     "train_slow_rate": 0.0, "send_slow_rate": 0.0,
@@ -38,7 +39,7 @@ DEFAULTS = {
     "min_rounds_before_energy_stop": 50, "fixed_batch_size": 32,
     "adaptive_epoch_min": 1, "adaptive_epoch_max": 5,
     "allocation_profile_rounds": 2, "allocation_profile_with_emax": 1,
-    "epoch_ema_beta": 0.7, "knee_threshold": 0.2,
+    "epoch_ema_beta": 0.7, "knee_threshold": 0.4,
     "epoch_allocation_mode": "ours_raw_knee", "calibration_lambda": 0.0,
     "utility_energy_transform": "log1p", "utility_energy_log_scale": 1.0,
     "scheduler_cost_source": "energy", "score_eps": 1e-12,

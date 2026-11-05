@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
+import importlib.metadata
 import json
 import os
 from pathlib import Path
@@ -13,6 +14,47 @@ import time
 
 ROOT = Path(__file__).resolve().parent
 METHODS = ('fedproto', 'pasp', 'eats', 'pasp_eats')
+
+
+def source_fingerprint():
+    paths = [ROOT/'run.py', ROOT/'evaluate.py', *sorted((ROOT/'runtime').rglob('*.py'))]
+    return {p.relative_to(ROOT).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
+
+
+def environment_versions():
+    return {name: importlib.metadata.version(name) for name in
+            ('torch', 'torchvision', 'numpy', 'zeus-ml', 'nvidia-ml-py')}
+
+
+def resolve_gpu_uuid(device_id):
+    import pynvml as nv
+    nv.nvmlInit()
+    try:
+        handle = (nv.nvmlDeviceGetHandleByIndex(int(device_id)) if str(device_id).isdigit()
+                  else nv.nvmlDeviceGetHandleByUUID(str(device_id).encode()))
+        if nv.nvmlDeviceGetComputeRunningProcesses(handle):
+            raise RuntimeError('Selected GPU has an active compute process. Use an idle GPU for comparable energy measurements.')
+        value = nv.nvmlDeviceGetUUID(handle)
+        return value.decode() if isinstance(value, bytes) else value
+    finally:
+        nv.nvmlShutdown()
+
+
+def check_initialization(cli, method):
+    record = read_json(cli.output/method/'initial_model_manifest.json')
+    required = {str(i) for i in range(cli.config_values['num_clients'])}
+    if record.get('seed') != cli.config_values['seed'] or set(record.get('clients', {})) != required:
+        raise ValueError(f'{method}: incomplete initial model manifest')
+    compared = []
+    for other in METHODS:
+        path = cli.output/other/'initial_model_manifest.json'
+        if path.exists():
+            reference = read_json(path)
+            if reference.get('seed') != record['seed'] or reference.get('clients') != record['clients']:
+                raise ValueError(f'Initial models differ between {method} and {other}')
+            compared.append(other)
+    write_json(cli.output/method/'initialization_check.json',
+               dict(passed=True, clients=len(required), compared_methods=compared))
 
 
 def atomic_replace(source, destination, **kwargs):
@@ -83,6 +125,8 @@ def launch(cli, method, folder, end, resume, final=False):
                EATS_STAGE_END=str(end),EATS_CHECKPOINT_PATH=str(folder/f'stage{end}.pt'),
                HTFL_ENERGY_WINDOW_LOG=str(folder/'energy_windows.jsonl'),
                HTFL_LOCAL_PROGRESS_PATH=str(folder/'progress.jsonl'))
+    env.update(HTFL_EXPECTED_GPU_UUID=cli.gpu_uuid,
+               HTFL_INITIAL_MODEL_MANIFEST=str(folder/'initial_model_manifest.json'))
     if resume:
         env['EATS_RESUME_PATH']=str(resume)
     if final:
@@ -113,13 +157,15 @@ def run_method(cli, method):
     folder=cli.output/method
     fingerprint={'method':method,'configuration':cli.config_values,
                  'evaluation_indices_sha256':hashlib.sha256((ROOT/'configs/eval_split.json').read_bytes()).hexdigest(),
-                 'partition_manifest_sha256':cli.partition_manifest_sha256}
+                 'partition_manifest_sha256':cli.partition_manifest_sha256,
+                 'source_sha256':source_fingerprint(),
+                 'runtime_versions':environment_versions(), 'gpu_uuid':cli.gpu_uuid}
     snapshot=folder/'run_config.json'
     if folder.exists() and any(folder.iterdir()):
         if not cli.resume:
             raise FileExistsError(f'{folder} exists. Use --resume or a fresh --output.')
         if not snapshot.is_file() or read_json(snapshot)!=fingerprint:
-            raise ValueError('Cannot resume: saved method, configuration or evaluation indices differ.')
+            raise ValueError('Cannot resume: method, configuration, data, runtime source/version or GPU differs. Use a fresh output for the updated protocol.')
     else:
         folder.mkdir(parents=True,exist_ok=True)
         write_json(snapshot,fingerprint)
@@ -139,13 +185,16 @@ def run_method(cli, method):
         raise RuntimeError('No completed checkpoint exists. Keep this run as evidence and choose a fresh --output.')
     if last>rounds:
         raise ValueError('Checkpoint exceeds configured training rounds.')
-    endpoints=sorted(set([*range(10,rounds+1,10),rounds]))
+    endpoints=sorted(set([min(3,rounds),*range(10,rounds+1,10),rounds]))
+    if last:
+        check_initialization(cli,method)
     for end in endpoints:
         if end<=last:continue
         dest=folder/f'stage{end}.pt'
         if dest.exists() or dest.with_name(dest.name+'.assets').exists():
             raise FileExistsError(f'Incomplete checkpoint output requires inspection: {dest}')
         launch(cli,method,folder,end,checkpoint)
+        check_initialization(cli,method)
         last,checkpoint=end,dest
     launch(cli,method,folder,rounds,checkpoint,final=True)
 
@@ -178,8 +227,21 @@ def main():
         print('Data present:',(cli.data_root/cli.config_values['dataset']/'train/0.npz').is_file())
         return
     validate_data(cli)
-    for method in methods:
-        run_method(cli,method)
+    cli.gpu_uuid=resolve_gpu_uuid(cli.device_id)
+    cli.output.mkdir(parents=True,exist_ok=True)
+    lock=cli.output/'run.lock'
+    with lock.open('x',encoding='utf-8') as stream:
+        stream.write(str(os.getpid()))
+    try:
+        for method in methods:
+            run_method(cli,method)
+        # Re-evaluate frozen checkpoints only after training every requested arm.
+        # This does not feed full-pool scores back into learning or scheduling.
+        subprocess.run([sys.executable,'-B',str(ROOT/'evaluate.py'),
+                        '--input',str(cli.output),'--data-root',str(cli.data_root),
+                        '--method',cli.method,'--device-id',str(cli.device_id)],check=True)
+    finally:
+        lock.unlink(missing_ok=True)
     print(f'Done. Plot with: python plot.py --input "{cli.output}"')
 
 

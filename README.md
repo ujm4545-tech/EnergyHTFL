@@ -51,13 +51,13 @@ For a structural gate $`g_j`$, the importance principle illustrated above is
 S_j = \lvert g_j\rvert\left\lvert\frac{\partial\mathcal{L}_{\mathrm{proto}}}{\partial g_j}\right\rvert.
 ```
 
-The released channel-pruning implementation uses batch-normalization scales as gates and accumulates absolute gradients across scoring batches:
+The released channel-pruning implementation uses batch-normalization scales as gates. It sums signed gradients across scoring batches before taking their absolute value:
 
 ```math
-S_j = \lvert\gamma_j\rvert\sum_b\left\lvert\frac{\partial\mathcal{L}_{\mathrm{proto}}^{(b)}}{\partial\gamma_j}\right\rvert.
+S_j = \lvert\gamma_j\rvert\left\lvert\sum_b\frac{\partial\mathcal{L}_{\mathrm{proto}}^{(b)}}{\partial\gamma_j}\right\rvert.
 ```
 
-The alignment objective compares class-mean features with their corresponding global prototypes. Structural removal follows each architecture's channel dependencies so that the remaining tensors form a valid model.
+The scoring loss uses per-example prototype MSE, averaged over feature coordinates and the classes present in the reference. Scoring retains the original training-mode behavior, including batch-normalization updates. Structural removal follows each architecture's channel dependencies so that the remaining tensors form a valid model.
 
 *The figure illustrates the broader structural-pruning framework. The bundled runtime supports FedAvgCNN, GoogLeNet, MobileNetV2, and ResNet101; pruning acts on supported batch-normalized groups. The CNN without batch normalization is unchanged, and ViT pruning is not included in this release.*
 
@@ -94,9 +94,12 @@ The alignment score preserves signed cosine similarity and accounts for prototyp
 
 ## Quick Start
 
-Use **Python 3.11** and an **NVIDIA GPU with CUDA and NVML energy-counter support**. Install a matching CUDA build of PyTorch and torchvision, then run:
+The reference environment is **Linux, Python 3.10, PyTorch 2.5.1 with CUDA 12.1**, and an **NVIDIA GPU with NVML energy-counter support**. Start from a fresh environment:
 
 ```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cu121
 pip install -r requirements.txt
 python prepare_data.py --download
 python run.py --check
@@ -108,13 +111,13 @@ The preparation script reconstructs the fixed client partition from an image-fre
 
 ```bash
 python run.py                       # PASP + EATS
-python plot.py                     # observed accuracy versus GPU energy
+python plot.py                     # original evaluation pool versus GPU energy
 ```
 
-To run all four component configurations in a separate output directory:
+To run all four component configurations sequentially on the same GPU:
 
 ```bash
-python run.py --method all --output outputs/ablation
+python run.py --method all --device-id 0 --output outputs/ablation
 python plot.py --input outputs/ablation
 ```
 
@@ -126,14 +129,19 @@ python run.py --method all --output outputs/ablation --resume
 
 Available methods are `fedproto`, `pasp`, `eats`, and `pasp_eats`. Use `--device-id` to select a GPU and `--data-root` to locate prepared data. The experiment configuration is in [`configs/default.json`](configs/default.json).
 
+The default protocol uses a learning rate of `0.04`, batch size `256`, and 50 rounds with full participation. EATS uses EMA coefficient `0.7`, prefix threshold `0.4`, two profiling rounds, and 1–5 local epochs. PASP scores five batches and removes 10% of remaining eligible channels every two rounds starting at round 2. All methods retain the original local training loss.
+
+After training, `run.py` evaluates frozen checkpoints at rounds 3, 10, 20, 30, 40, and 50 on the original evaluation pool and writes `comparison.csv`. The final held-out result is retained separately. To plot validation progress during training, use `python plot.py --input outputs/ablation --split validation`.
+
 <details>
 <summary><strong>Implementation and measurement details</strong></summary>
 
-- Local training uses cross-entropy plus per-example prototype MSE. PASP importance scoring uses a separate class-mean squared-L2 objective.
-- All component configurations share the same data, initialization rule, and evaluation split.
+- Local training uses cross-entropy plus per-example prototype MSE. PASP importance scoring also uses per-example MSE. Its channel floor is `max(8, original_channels // 4)`, with the original average-sparsity stopping check.
+- All component configurations share the same data and evaluation split. The runner verifies initial model hashes, records runtime versions and source hashes, and rejects incompatible checkpoint resumes. Use a fresh output directory when moving from an older code/configuration version.
 - The fixed partition pools the source training and test collections before client allocation. Its held-out subsets are disjoint from client training; this differs from the source benchmark's official train/test split.
 - Energy covers measured GPU windows for local training, pruning, server operations, and validation. CPU, network, checkpoint I/O, and unmetered work are excluded. The same minimum measurement window is used across configurations; background GPU activity can affect readings.
-- Outputs include round logs, immutable checkpoints, validation history, and a final held-out evaluation. The plotting script pairs each accuracy with its evaluation-time energy coordinate and marks provisional live points with dashed lines.
+- Outputs include round logs, immutable checkpoints, validation history, a final held-out evaluation, and separate original-pool evaluations. The default plot pairs each frozen checkpoint's original-pool accuracy with its cumulative training/validation energy; extra re-evaluation energy is recorded separately. Preserve checkpoint `.pt` files together with their `.pt.assets` directories.
+- EATS depends on measured energy. GPU model, runtime versions, temperature, and background load can change epoch allocations and results, even with fixed data and seeds. The reference configuration does not guarantee identical numerical results on different hardware.
 
 </details>
 

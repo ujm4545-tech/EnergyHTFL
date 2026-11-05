@@ -34,10 +34,22 @@ def committed_cycles(folder):
     return last
 
 
+def collect_full_pool(folder):
+    points={}
+    for path in (folder/'full_pool').glob('stage*.json'):
+        result=json.loads(path.read_text(encoding='utf-8-sig'))
+        if result.get('status')!='complete' or result.get('evaluation')!='original_full_pool':
+            continue
+        points[int(result['completed_training_cycles'])]=(
+            float(result['training_validation_gpu_energy_j'])/1000,float(result['accuracy_pct']))
+    return [(n,*points[n]) for n in sorted(points)]
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--input',type=Path,default=Path(__file__).parent/'outputs')
     parser.add_argument('--output',type=Path)
+    parser.add_argument('--split',choices=('full','validation'),default='full')
     args=parser.parse_args()
     import matplotlib
     matplotlib.use('Agg')
@@ -50,29 +62,34 @@ def main():
     rows=[]
     for method,label,color in methods:
         folder=args.input/method
-        pts=collect(folder)
+        pts=collect_full_pool(folder) if args.split=='full' else collect(folder)
         if not pts:continue
         complete=(folder/'final_test.json').exists()
-        committed=committed_cycles(folder)
+        committed=max(p[0] for p in pts) if args.split=='full' else committed_cycles(folder)
         saved=[p for p in pts if p[0]<=committed]
         live=[p for p in pts if p[0]>committed]
         if saved:
             ax.plot([p[1] for p in saved],[p[2] for p in saved],color=color,lw=2,
+                    marker='o' if args.split=='full' else None,
                     label=label+('' if complete else ' (partial)'))
         if live:
             tail=([saved[-1]] if saved else [])+live
             ax.plot([p[1] for p in tail],[p[2] for p in tail],color=color,lw=1.8,
                     linestyle='--',marker='.' if len(tail)==1 else None,
                     label=label+' (provisional)')
-        rows.extend({'method':method,'round':n,'gpu_energy_kj':e,'validation_accuracy_pct':a,
+        rows.extend({'method':method,'round':n,'gpu_energy_kj':e,'accuracy_pct':a,'evaluation_split':args.split,
                      'status':'checkpoint' if n<=committed else 'provisional'} for n,e,a in pts)
-    if not rows:raise SystemExit('No observed validation results found.')
-    ax.set(xlabel='Cumulative measured GPU energy (kJ)',ylabel='Validation accuracy (%)',
+    if not rows:raise SystemExit('No results for this split. Complete run.py/evaluate.py, or use --split validation for training progress.')
+    ax.set(xlabel='Cumulative training + validation GPU energy (kJ)',
+           ylabel='Accuracy on original evaluation pool (%)' if args.split=='full' else 'Validation accuracy (%)',
            title='Energy-aware heterogeneous federated learning',ylim=(0,100))
     ax.grid(alpha=.2);ax.legend();ax.spines[['top','right']].set_visible(False)
-    fig.text(.5,.005,'Solid: checkpoint history. Dashed: provisional live points. Retry overhead excluded; no smoothing.',ha='center',fontsize=8)
-    for ext in ['png','pdf','svg']:fig.savefig(output/f'energy_accuracy.{ext}',dpi=220)
-    with (output/'energy_accuracy.csv').open('w',encoding='utf-8',newline='') as f:
+    note=('Frozen checkpoint evaluations; lines are visual guides. Extra full-pool evaluation energy is excluded.'
+          if args.split=='full' else 'Solid: checkpoint history. Dashed: provisional live points. Retry overhead excluded; no smoothing.')
+    fig.text(.5,.005,note,ha='center',fontsize=8)
+    stem='energy_accuracy' if args.split=='full' else 'energy_accuracy_validation'
+    for ext in ['png','pdf','svg']:fig.savefig(output/f'{stem}.{ext}',dpi=220)
+    with (output/f'{stem}.csv').open('w',encoding='utf-8',newline='') as f:
         w=csv.DictWriter(f,fieldnames=list(rows[0]));w.writeheader();w.writerows(rows)
     print(output.resolve())
 

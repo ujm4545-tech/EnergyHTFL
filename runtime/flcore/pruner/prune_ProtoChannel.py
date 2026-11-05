@@ -51,7 +51,6 @@ License: MIT
 from __future__ import annotations
 
 import copy
-import math
 import warnings
 from dataclasses import dataclass, field
 from typing import (
@@ -734,16 +733,12 @@ class ProtoChannelPruner:
         min_channels: int = 8,
         min_channel_divisor: int = 4,
         num_importance_batches: int = 4,
-        max_pruning_ratio: Optional[float] = None,
     ):
         self.model = model
         self.proto_dim = proto_dim
         self.min_channels = min_channels
         self.min_channel_divisor = min_channel_divisor
         self.num_importance_batches = num_importance_batches
-        self.max_pruning_ratio = max_pruning_ratio
-        if max_pruning_ratio is not None and not 0 <= max_pruning_ratio < 1:
-            raise ValueError("max_pruning_ratio must be in [0, 1)")
 
         # Resolve group discovery function
         if callable(arch):
@@ -865,14 +860,7 @@ class ProtoChannelPruner:
             scores = importance_scores[g.name]
             n = len(scores)
             orig = self._original_channels.get(g.name, n)
-            if n != int(g.bn.weight.numel()) or not torch.isfinite(scores).all().item():
-                raise ValueError(f"Invalid pruning scores for {g.name}")
-            if self.max_pruning_ratio is None:
-                floor = max(self.min_channels, orig // self.min_channel_divisor)
-            else:
-                # The cap applies to each group's original channels. Ceil
-                # prevents exceeding the requested sparsity on small groups.
-                floor = max(self.min_channels, math.ceil(orig * (1 - self.max_pruning_ratio) - 1e-10))
+            floor = max(self.min_channels, orig // self.min_channel_divisor)
             n_prune = int(n * prune_ratio)
             n_keep = max(floor, n - n_prune)
 

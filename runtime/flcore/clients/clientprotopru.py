@@ -85,8 +85,8 @@ class clientProtopru(Client):
             self.pruner = ProtoChannelPruner(
                 ProtoPruneAdapter(init_model),
                 proto_dim=int(args.feature_dim), arch=self.prune_arch,
-                min_channels=1, num_importance_batches=self.prune_batches,
-                max_pruning_ratio=self.prune_max,
+                min_channels=8, min_channel_divisor=4,
+                num_importance_batches=self.prune_batches,
             )
             # Clients persist full models on disk; retain only channel metadata
             # between calls so 50 clients do not pin 50 models in GPU memory.
@@ -124,6 +124,12 @@ class clientProtopru(Client):
         if (self._round_counter < self.prune_start or
                 (self._round_counter - self.prune_start) % self.prune_interval):
             stat["prune_status"] = "not_scheduled"
+            self.pruner.model = None
+            return stat
+        # Historical PASP uses an average-sparsity pre-step threshold.
+        # The pruner itself retains max(8, original_channels // 4) channels.
+        if self.pruner.sparsity_ratio() >= self.prune_max:
+            stat["prune_status"] = "at_mean_sparsity_limit"
             self.pruner.model = None
             return stat
         if not global_protos:

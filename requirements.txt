@@ -1,10 +1,11 @@
-# Install a matching CUDA build of torch and torchvision first.
-torch==2.10.0
-torchvision==0.25.0
-numpy==2.3.5
-scipy==1.17.1
-scikit-learn==1.8.0
+# Tested with Linux, Python 3.10 and the CUDA 12.1 PyTorch wheels.
+# pip install torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cu121
+torch==2.5.1
+torchvision==0.20.1
+numpy==1.26.4
+scipy==1.15.3
+scikit-learn==1.7.2
 h5py==3.16.0
-zeus==0.15.0
-nvidia-ml-py==13.590.48
-matplotlib==3.10.8
+zeus-ml==0.11.0.post1
+nvidia-ml-py==13.610.43
+matplotlib==3.10.9
