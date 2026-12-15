@@ -3,162 +3,100 @@
 <h1>Energy Is All We Need</h1>
 <h3>Beyond FLOPs in Model-Heterogeneous Federated Learning</h3>
 
-<p><strong>NeurIPS 2026 &middot; Poster</strong></p>
+<p><strong>NeurIPS 2026</strong> · Poster</p>
 
-<p>
-Sercan Yesilkoy<sup>*</sup> &middot; Yunseok Kang<sup>*</sup> &middot; Yoon-Ho Choi<br>
-<sup>*</sup> Equal contribution (co-first authors).<br>
-Pusan National University
-</p>
+<p>Sercan Yeşilköy<sup>*</sup> · Yunseok Kang<sup>*</sup> · Yoon-Ho Choi<sup>†</sup><br>
+Pusan National University · <sup>*</sup>Equal contribution · <sup>†</sup>Corresponding author</p>
 
-<p>
-<a href="https://neurips.cc/virtual/2026/poster/151795"><img src="https://img.shields.io/badge/NeurIPS-2026%20Poster-684EA6" alt="NeurIPS 2026 Poster"></a>
-<img src="https://img.shields.io/badge/Paper-Coming%20soon-lightgrey" alt="Paper: coming soon">
-</p>
-
-<p>
-<a href="#framework">Framework</a> &nbsp;|&nbsp;
-<a href="#quick-start">Quick Start</a> &nbsp;|&nbsp;
-<a href="#citation">Citation</a>
-</p>
+<p><a href="https://openreview.net/forum?id=XyElCGNMrd"><strong>Paper</strong></a> &nbsp;·&nbsp;
+<a href="https://neurips.cc/virtual/2026/poster/151795"><strong>NeurIPS poster</strong></a> &nbsp;·&nbsp;
+<a href="#quick-start"><strong>Quick start</strong></a> &nbsp;·&nbsp;
+<a href="#citation"><strong>Citation</strong></a></p>
 
 </div>
 
-Research code for **Energy Is All We Need: Beyond FLOPs in Model-Heterogeneous Federated Learning**, accepted as a **NeurIPS 2026 Poster**.
+## Why measure GPU energy?
 
-> **PASP adapts model structure. EATS adapts local training effort.** Together, they coordinate heterogeneous clients through shared prototypes and measured GPU energy.
+In our measurements, MobileNetV2-0.35 used **85% fewer FLOPs** per training epoch than a two-layer CNN, yet consumed **9.2× as much GPU energy**. That gap matters in federated learning, where each client can train a different architecture.
 
-## Framework
+Clients share *class prototypes*, the mean feature vectors for each class. The server aggregates them across clients. We use alignment with these shared prototypes to decide which channels a client should keep and how many local epochs are worth their energy cost.
 
-Clients keep their local data and train models with different architectures. They share class prototypes with the server, which aggregates a common reference. Our framework combines two complementary components:
+## Method
 
-| Component | Where it acts | What it controls |
-| --- | --- | --- |
-| **PASP** | Local client | Which structural units to retain |
-| **EATS** | Server | How many local epochs to allocate |
-
-### PASP: Prototype-Aware Structured Pruning
+**1. Which channels should a client keep?** Prototype-Aware Structured Pruning (PASP) scores channels by how sensitive prototype alignment is to each channel. Before local training, it removes low-scoring channels and their dependent weights, reducing the work in subsequent epochs. [Pruning code](runtime/flcore/pruner/criteria.py)
 
 <p align="center">
-  <a href="assets/pasp-framework.png"><img src="assets/pasp-framework.png" alt="PASP: prototype alignment, importance scoring, ranking, and dependency-aware structural removal" width="1100"></a>
+  <a href="assets/pasp-framework.png"><img src="assets/pasp-framework.png" width="880" alt="PASP scores how each channel affects prototype alignment, then removes low-scoring channels and their dependent weights."></a>
 </p>
 
-PASP uses the shared prototype reference to identify structural units that matter for representation alignment. It measures the sensitivity of a prototype-alignment loss to each unit's gate, ranks the resulting importance scores, and physically removes low-scoring units together with their dependent tensors.
+**2. How many epochs should each client run?** Energy-Aware Training Scheduling (EATS) records prototype alignment and GPU joules for each client and local epoch. After profiling, the server assigns one epoch per client, ranks each client's next eligible epoch using past alignment and energy cost, then chooses how far to extend that ranked sequence. [Scheduler code](runtime/flcore/servers/protopru_scheduler.py)
 
-For a structural gate $`g_j`$, the importance principle illustrated above is
+## Results
 
-```math
-S_j = \lvert g_j\rvert\left\lvert\frac{\partial\mathcal{L}_{\mathrm{proto}}}{\partial g_j}\right\rvert.
-```
+On CIFAR-10, PASP and EATS together used **29.3% less total GPU energy** than FedProto and **39.2% less energy to reach 65% accuracy**. Pruning alone reduced the total cost of the run, but took slightly more energy to reach 65%. Scheduling changed that outcome.
 
-The released channel-pruning implementation uses batch-normalization scales as gates. It sums signed gradients across scoring batches before taking their absolute value:
+| Method | Best accuracy (%) ↑ | Total GPU energy (kJ) ↓ | GPU energy to 65% accuracy (kJ) ↓ |
+| :--- | ---: | ---: | ---: |
+| FedProto | 71.30 ± 1.35 | 339.46 ± 19.73 | 181.70 ± 23.45 |
+| + PASP | **71.82 ± 1.31** | 279.19 ± 12.77 | 188.79 ± 5.33 |
+| + EATS | 71.08 ± 0.89 | 298.04 ± 13.30 | 162.56 ± 10.13 |
+| + PASP and EATS | 71.55 ± 1.02 | **239.85 ± 11.14** | **110.55 ± 10.20** |
 
-```math
-S_j = \lvert\gamma_j\rvert\left\lvert\sum_b\frac{\partial\mathcal{L}_{\mathrm{proto}}^{(b)}}{\partial\gamma_j}\right\rvert.
-```
+From Table 3 of the [paper](https://openreview.net/forum?id=XyElCGNMrd). Each row reports the mean ± standard deviation across three seeds, with 50 clients and 50 rounds. The release below includes one fixed partition and defaults to seed 0.
 
-The scoring loss uses per-example prototype MSE, averaged over feature coordinates and the classes present in the reference. Scoring retains the original training-mode behavior, including batch-normalization updates. Structural removal follows each architecture's channel dependencies so that the remaining tensors form a valid model.
+## Quick start
 
-*The figure illustrates the broader structural-pruning framework. The bundled runtime supports FedAvgCNN, GoogLeNet, MobileNetV2, and ResNet101; pruning acts on supported batch-normalized groups. The CNN without batch normalization is unchanged, and ViT pruning is not included in this release.*
-
-### EATS: Energy-Aware Training Scheduling
-
-<p align="center">
-  <a href="assets/eats-framework.png"><img src="assets/eats-framework.png" alt="EATS: EMA profile memory, feasible epoch ranking, prefix selection, and local epoch allocation" width="1000"></a>
-</p>
-
-EATS assigns local training effort using historical prototype alignment and measured GPU energy. The four steps in the figure form a feedback loop:
-
-1. **Maintain EMA profiles.** Track prototype-alignment quality $`q_k(e)`$ and measured energy $`c_k(e)`$ for each observed client-epoch pair.
-2. **Rank feasible additional epochs.** Reserve one mandatory epoch for each profiled client. Repeatedly select the highest-utility next epoch while preserving each client's epoch order.
-3. **Select a prefix.** Build the cumulative curve of quality and log-transformed energy cost and retain a prefix using the normalized separation threshold.
-4. **Allocate and update.** Train clients for the selected numbers of epochs, aggregate their prototypes, and update the profiles for the next round.
-
-For round $`t`$, EATS uses only profiles available through round $`t-1`$:
-
-```math
-U_k^t(e) = \frac{\bar{q}_k^{t-1}(e)}{\log\left(1+\bar{c}_k^{t-1}(e)\right)}.
-```
-
-Given normalized cumulative quality $`\widetilde Q_s`$ and log-transformed energy cost $`\widetilde C_s`$, it selects the longest qualifying prefix:
-
-```math
-d_s = \widetilde{Q}_s - \widetilde{C}_s.
-```
-
-```math
-s^* = \max\left\lbrace s : d_s \geq \rho\max_{j} d_j\right\rbrace.
-```
-
-The alignment score preserves signed cosine similarity and accounts for prototype distance. Initial profiling supplies the epoch-level observations needed for subsequent allocation.
-
-## Quick Start
-
-The reference environment is **Linux, Python 3.10, PyTorch 2.5.1 with CUDA 12.1**, and an **NVIDIA GPU with NVML energy-counter support**. Start from a fresh environment:
+The reference setup uses Linux, Python 3.10, PyTorch 2.5.1 with CUDA 12.1, and an NVIDIA GPU with an NVML energy counter. Run these commands from the repository root.
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-pip install torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cu121
-pip install -r requirements.txt
+python -m pip install torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cu121
+python -m pip install -r requirements.txt
 python prepare_data.py --download
 python run.py --check
 ```
 
-The preparation script reconstructs the fixed client partition from an image-free index manifest. Downloaded images and generated client files stay local.
-
-### Train and evaluate
+Train with PASP and EATS and plot accuracy against cumulative GPU energy.
 
 ```bash
-python run.py                       # PASP + EATS
-python plot.py                     # original evaluation pool versus GPU energy
+python run.py
+python plot.py
 ```
 
-To run all four component configurations sequentially on the same GPU:
+Run all four methods sequentially on the same GPU for the ablation.
 
 ```bash
 python run.py --method all --device-id 0 --output outputs/ablation
 python plot.py --input outputs/ablation
 ```
 
-To continue an interrupted run:
-
-```bash
-python run.py --method all --output outputs/ablation --resume
-```
-
-Available methods are `fedproto`, `pasp`, `eats`, and `pasp_eats`. Use `--device-id` to select a GPU and `--data-root` to locate prepared data. The experiment configuration is in [`configs/default.json`](configs/default.json).
-
-The default protocol uses a learning rate of `0.04`, batch size `256`, and 50 rounds with full participation. EATS uses EMA coefficient `0.7`, prefix threshold `0.4`, two profiling rounds, and 1–5 local epochs. PASP scores five batches and removes 10% of remaining eligible channels every two rounds starting at round 2. All methods retain the original local training loss.
-
-After training, `run.py` evaluates frozen checkpoints at rounds 3, 10, 20, 30, 40, and 50 on the original evaluation pool and writes `comparison.csv`. The final held-out result is retained separately. To plot validation progress during training, use `python plot.py --input outputs/ablation --split validation`.
+To continue an interrupted run, repeat its training command with `--resume`. Individual methods are `fedproto`, `pasp`, `eats`, and `pasp_eats`. The [default configuration](configs/default.json) sets the learning rate, epoch limits, profiling schedule, and pruning parameters.
 
 <details>
-<summary><strong>Implementation and measurement details</strong></summary>
+<summary><strong>Data, evaluation, and measurement details</strong></summary>
 
-- Local training uses cross-entropy plus per-example prototype MSE. PASP importance scoring also uses per-example MSE. Its channel floor is `max(8, original_channels // 4)`, with the original average-sparsity stopping check.
-- All component configurations share the same data and evaluation split. The runner verifies initial model hashes, records runtime versions and source hashes, and rejects incompatible checkpoint resumes. Use a fresh output directory when moving from an older code/configuration version.
-- The fixed partition pools the source training and test collections before client allocation. Its held-out subsets are disjoint from client training; this differs from the source benchmark's official train/test split.
-- Energy covers measured GPU windows for local training, pruning, server operations, and validation. CPU, network, checkpoint I/O, and unmetered work are excluded. The same minimum measurement window is used across configurations; background GPU activity can affect readings.
-- Outputs include round logs, immutable checkpoints, validation history, a final held-out evaluation, and separate original-pool evaluations. The default plot pairs each frozen checkpoint's original-pool accuracy with its cumulative training/validation energy; extra re-evaluation energy is recorded separately. Preserve checkpoint `.pt` files together with their `.pt.assets` directories.
-- EATS depends on measured energy. GPU model, runtime versions, temperature, and background load can change epoch allocations and results, even with fixed data and seeds. The reference configuration does not guarantee identical numerical results on different hardware.
+- **Data.** The preparation script downloads CIFAR-10 and reconstructs the fixed client partition from an index manifest. The partition pools the original training and test collections before assigning images to clients. Client training, validation, and held-out examples are disjoint.
+- **Models.** The release includes FedAvgCNN, GoogLeNet, MobileNetV2, and ResNet101. PASP prunes supported batch-normalized channel groups. The bundled FedAvgCNN has no such groups and keeps its original structure.
+- **Training.** Clients optimize cross-entropy and a per-example prototype alignment loss. By default, EATS profiles two rounds and assigns 1–5 epochs per client. PASP scores up to five batches every two rounds starting at round 2.
+- **Accuracy.** After training, the runner evaluates frozen checkpoints at rounds 3, 10, 20, 30, 40, and 50 on the original client evaluation pool and writes `comparison.csv`. Each method also saves its final held-out score in `final_test.json`. Use `python plot.py --input outputs/ablation --split validation` for the training-time validation curve.
+- **Energy.** The plots count GPU energy measured during local training, pruning, server operations, and validation. CPU and network energy are outside this measurement. Post-training evaluation energy is recorded separately. Hardware and background GPU load can affect both energy readings and the schedule that EATS selects.
+- **Checkpoints.** Keep each `.pt` file with its matching `.pt.assets` directory when resuming or evaluating a saved run.
 
 </details>
 
 ## Citation
 
-Provisional citation; final proceedings metadata will be added when available:
-
 ```bibtex
 @inproceedings{yesilkoy2026energy,
   title     = {Energy Is All We Need: Beyond FLOPs in Model-Heterogeneous Federated Learning},
-  author    = {Yesilkoy, Sercan and Kang, Yunseok and Choi, Yoon-Ho},
+  author    = {Yeşilköy, Sercan and Kang, Yunseok and Choi, Yoon-Ho},
   booktitle = {Advances in Neural Information Processing Systems},
   year      = {2026},
-  url       = {https://neurips.cc/virtual/2026/poster/151795}
+  url       = {https://openreview.net/forum?id=XyElCGNMrd}
 }
 ```
 
-## Acknowledgments and License
+## Acknowledgments and license
 
-The federated-learning runtime builds on HtFLlib. See [NOTICE](NOTICE), [LICENSE](LICENSE), and the retained [HtFLlib license](licenses/HtFLlib-Apache-2.0.txt) for attribution and licensing. Public benchmark data is downloaded separately and retains its own terms.
+The federated learning runtime builds on HtFLlib. See the [project license](LICENSE), [attribution notice](NOTICE), and [HtFLlib license](licenses/HtFLlib-Apache-2.0.txt). CIFAR-10 is distributed separately under its own terms.
