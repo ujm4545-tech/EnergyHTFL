@@ -1,17 +1,17 @@
 <div align="center">
 
-<h1>Energy Is All We Need</h1>
+<h1>Energy Is All We Need 🎉</h1>
 <h3>Beyond FLOPs in Model-Heterogeneous Federated Learning</h3>
-
-<p><strong>NeurIPS 2026</strong> · Poster</p>
 
 <p>Sercan Yeşilköy<sup>*</sup> · Yunseok Kang<sup>*</sup> · Yoon-Ho Choi<sup>†</sup><br>
 Pusan National University · <sup>*</sup>Equal contribution · <sup>†</sup>Corresponding author</p>
 
-<p><a href="https://openreview.net/forum?id=XyElCGNMrd"><strong>Paper</strong></a> &nbsp;·&nbsp;
-<a href="https://neurips.cc/virtual/2026/poster/151795"><strong>NeurIPS poster</strong></a> &nbsp;·&nbsp;
-<a href="#quick-start"><strong>Quick start</strong></a> &nbsp;·&nbsp;
-<a href="#citation"><strong>Citation</strong></a></p>
+<p>
+<a href="https://neurips.cc/virtual/2026/poster/151795"><img src="https://img.shields.io/badge/NeurIPS-2026%20Poster-684EA6" alt="NeurIPS 2026 Poster"></a>
+<a href="https://openreview.net/forum?id=XyElCGNMrd"><img src="https://img.shields.io/badge/Paper-OpenReview-B31B1B" alt="Paper on OpenReview"></a>
+</p>
+
+<p><a href="#quick-start">🚀 Quick start</a> &nbsp;·&nbsp; <a href="#citation">📖 Citation</a></p>
 
 </div>
 
