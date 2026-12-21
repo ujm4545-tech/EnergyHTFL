@@ -7,7 +7,8 @@
 Pusan National University · <sup>*</sup>Equal contribution · <sup>†</sup>Corresponding author</p>
 
 <p>
-🎉 <a href="https://neurips.cc/virtual/2026/poster/151795"><img src="https://img.shields.io/badge/NeurIPS%202026-Accepted%20as%20a%20Poster-684EA6" alt="NeurIPS 2026 · Accepted as a Poster"></a>
+🎉 <a href="https://neurips.cc/virtual/2026/poster/151795"><img src="https://img.shields.io/badge/NeurIPS%202026-Accepted%20%C2%B7%20Main%20Track%20Poster-684EA6" alt="NeurIPS 2026 · Accepted · Main Track Poster"></a><br>
+Top-tier conference · ICORE 2026 A*
 </p>
 
 <p><a href="#quick-start">🚀 Quick start</a> &nbsp;·&nbsp; <a href="#citation">📖 Citation</a></p>
